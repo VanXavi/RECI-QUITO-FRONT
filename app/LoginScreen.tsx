@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -11,7 +11,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
-import type { AppThemeColors } from '../theme/colors';
+import { useLoginForm } from '../components/auth/hooks';
+import { AuthHeader } from '../components/auth/ui';
+import type { AppThemeColors } from '../services/theme';
 
 interface LoginScreenProps {
   colors: AppThemeColors;
@@ -26,14 +28,15 @@ export function LoginScreen({
   onGoSignUp,
   onLoginSuccess,
 }: LoginScreenProps) {
-  const [email, setEmail] = useState('ivan.sevilla@yavirac.edu.ec');
-  const [password, setPassword] = useState('QuitoRecicla2026');
-  const [showPass, setShowPass] = useState(false);
-
-  const handleSubmit = () => {
-    const cleanEmail = email.trim() || 'ivan.sevilla@yavirac.edu.ec';
-    onLoginSuccess(cleanEmail);
-  };
+  const {
+    email,
+    setEmail,
+    password,
+    setPassword,
+    showPass,
+    toggleShowPass,
+    handleSubmit,
+  } = useLoginForm(onLoginSuccess);
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.surfaceMuted }]}>
@@ -41,22 +44,13 @@ export function LoginScreen({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.flex}
       >
-        <View style={styles.topSection}>
-          <TouchableOpacity
-            onPress={onBack}
-            style={[
-              styles.backBtn,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
-          >
-            <Feather name="arrow-left" size={18} color={colors.text} />
-          </TouchableOpacity>
-
-          <Text style={[styles.title, { color: colors.text }]}>¡Hola de nuevo!</Text>
-          <Text style={[styles.subtitle, { color: colors.textMuted }]}>
-            Ingresa para registrar tus entregas y sumar PUNTOS.
-          </Text>
-        </View>
+        <AuthHeader
+          colors={colors}
+          title="¡Hola de nuevo!"
+          subtitle="Ingresa para registrar tus entregas y sumar PUNTOS."
+          titleSize={26}
+          onBack={onBack}
+        />
 
         <ScrollView
           style={[
@@ -108,7 +102,7 @@ export function LoginScreen({
                 ]}
               />
               <TouchableOpacity
-                onPress={() => setShowPass((v) => !v)}
+                onPress={toggleShowPass}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                 style={styles.eyeBtn}
               >
@@ -144,28 +138,6 @@ export function LoginScreen({
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   flex: { flex: 1 },
-  topSection: {
-    paddingHorizontal: 24,
-    paddingTop: 12,
-    paddingBottom: 22,
-  },
-  backBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: '800',
-  },
-  subtitle: {
-    fontSize: 13.5,
-    marginTop: 4,
-  },
   card: {
     flex: 1,
     borderTopLeftRadius: 28,

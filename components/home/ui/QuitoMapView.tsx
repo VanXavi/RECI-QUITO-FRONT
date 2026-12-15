@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Svg, { Line, Path, Rect } from 'react-native-svg';
 import { Feather } from '@expo/vector-icons';
-import type { CollectionPoint, QuitoSector } from '../types/reciquito';
-import type { AppThemeColors } from '../theme/colors';
+import type { CollectionPoint } from '../../../src/types/reciquito';
+import type { AppThemeColors } from '../../../services/theme';
+import { QUITO_MAP_SECTORS, useQuitoMapFilter } from '../hooks';
 
 interface QuitoMapViewProps {
   isDark: boolean;
@@ -14,8 +15,6 @@ interface QuitoMapViewProps {
   onRegisterAtPoint: (point: CollectionPoint) => void;
 }
 
-const SECTORS: ('Todos' | QuitoSector)[] = ['Todos', 'Yavirac', 'San Roque', 'La Carolina', 'Solanda'];
-
 export function QuitoMapView({
   isDark,
   colors,
@@ -24,10 +23,10 @@ export function QuitoMapView({
   onSelectPoint,
   onRegisterAtPoint,
 }: QuitoMapViewProps) {
-  const [activeSector, setActiveSector] = useState<'Todos' | QuitoSector>('Todos');
-
-  const filteredPoints =
-    activeSector === 'Todos' ? points : points.filter((p) => p.sector === activeSector);
+  const { activeSector, filteredPoints, handleSelectSector } = useQuitoMapFilter(
+    points,
+    onSelectPoint,
+  );
 
   return (
     <View style={styles.container}>
@@ -37,17 +36,13 @@ export function QuitoMapView({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.filterRow}
       >
-        {SECTORS.map((sector) => {
+        {QUITO_MAP_SECTORS.map((sector) => {
           const active = activeSector === sector;
           return (
             <TouchableOpacity
               key={sector}
               activeOpacity={0.8}
-              onPress={() => {
-                setActiveSector(sector);
-                const first = sector === 'Todos' ? points[0] : points.find((p) => p.sector === sector);
-                if (first) onSelectPoint(first);
-              }}
+              onPress={() => handleSelectSector(sector)}
               style={[
                 styles.filterChip,
                 {

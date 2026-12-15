@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Svg, { Rect } from 'react-native-svg';
-import { buildQrMatrix } from '../utils/qrMatrix';
+import { buildQrMatrix } from '../../../services/api';
 
 interface QrCodeSvgProps {
   seed: string;

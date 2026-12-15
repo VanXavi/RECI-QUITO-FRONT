@@ -8,7 +8,7 @@ export function BrandBadge({ brandId }: { brandId: string }) {
       return (
         <View style={styles.whiteContainer}>
           <Image
-            source={require('../../assets/metro_logo.png')}
+            source={require('../../../assets/images/metro_logo.png')}
             style={styles.logoImage}
             resizeMode="contain"
           />
@@ -46,7 +46,7 @@ export function BrandBadge({ brandId }: { brandId: string }) {
       return (
         <View style={styles.whiteContainerSmall}>
           <Image
-            source={require('../../assets/multicines_logo.png')}
+            source={require('../../../assets/images/multicines_logo.png')}
             style={styles.logoImage}
             resizeMode="contain"
           />
@@ -57,7 +57,7 @@ export function BrandBadge({ brandId }: { brandId: string }) {
       return (
         <View style={styles.whiteContainerSmall}>
           <Image
-            source={require('../../assets/kobe_logo.png')}
+            source={require('../../../assets/images/kobe_logo.png')}
             style={styles.logoImage}
             resizeMode="contain"
           />
@@ -83,7 +83,7 @@ export function BrandBadge({ brandId }: { brandId: string }) {
       return (
         <View style={styles.whiteContainerSmall}>
           <Image
-            source={require('../../assets/gelatomix_logo.png')}
+            source={require('../../../assets/images/gelatomix_logo.png')}
             style={styles.logoImage}
             resizeMode="contain"
           />

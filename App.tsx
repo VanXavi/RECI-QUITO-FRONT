@@ -2,42 +2,29 @@ import React, { useState } from 'react';
 import { useColorScheme } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { getThemeColors } from './src/theme/colors';
-import { WelcomeScreen } from './src/screens/WelcomeScreen';
-import { LoginScreen } from './src/screens/LoginScreen';
-import { SignUpScreen } from './src/screens/SignUpScreen';
-import { DashboardScreen } from './src/screens/DashboardScreen';
+import { DashboardScreen, LoginScreen, SignUpScreen, WelcomeScreen } from './app/index';
+import {
+  applySignUpProfile,
+  applyUpdatedProfile,
+  inferUserFromLoginEmail,
+} from './services/auth';
+import {
+  applyDeliveryToProfile,
+  buildDeliveryRecord,
+  createRedeemedClaim,
+  type LogDeliveryInput,
+} from './services/recompensas';
+import { getThemeColors } from './services/theme';
 import {
   DEFAULT_USER,
   INITIAL_DELIVERIES,
   type DashboardTab,
   type DeliveryRecord,
-  type QrTicketBreakdownItem,
-  type QuitoSector,
   type RedeemedRewardRecord,
   type RewardItem,
   type ScreenId,
   type UserProfile,
 } from './src/types/reciquito';
-
-function generateInternalCode(rewardId: string): string {
-  const brandPrefixes: Record<string, string> = {
-    'rew-metro': 'MTQ',
-    'rew-kfc': 'KF',
-    'rew-mcdonalds': 'MC',
-    'rew-kobe': 'KB',
-    'rew-multicines': 'ML',
-    'rew-teleferiqo': 'TL',
-    'rew-gelatomix': 'GM',
-  };
-  const prefix = brandPrefixes[rewardId] ?? 'RQ';
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789';
-  let suffix = '';
-  for (let i = 0; i < 8; i++) {
-    suffix += chars[Math.floor(Math.random() * chars.length)];
-  }
-  return `${prefix}${suffix}`;
-}
 
 export default function App() {
   const systemScheme = useColorScheme();
@@ -51,18 +38,7 @@ export default function App() {
   const colors = getThemeColors(isDark);
 
   const handleLoginSuccess = (email: string) => {
-    const inferredName = email.split('@')[0]?.split('.')[0];
-    const formattedName = inferredName
-      ? inferredName.charAt(0).toUpperCase() + inferredName.slice(1)
-      : DEFAULT_USER.name;
-    const cleanFirst = formattedName.toLowerCase() === 'ivan' ? 'Iván' : formattedName;
-
-    setUser((prev) => ({
-      ...prev,
-      email,
-      name: cleanFirst,
-      fullName: cleanFirst === 'Iván' ? 'Iván Sevilla' : `${cleanFirst} Quito`,
-    }));
+    setUser((prev) => inferUserFromLoginEmail(prev, email));
     setScreen('dashboard');
   };
 
@@ -71,89 +47,23 @@ export default function App() {
     fullName: string;
     email: string;
   }) => {
-    setUser((prev) => ({
-      ...prev,
-      name: payload.name,
-      fullName: payload.fullName,
-      email: payload.email,
-    }));
+    setUser((prev) => applySignUpProfile(prev, payload));
     setScreen('dashboard');
   };
 
-  const handleLogDelivery = (delivery: {
-    material: string;
-    amountLabel: string;
-    stationName: string;
-    sector: QuitoSector;
-    points: number;
-    kg: number;
-    items?: QrTicketBreakdownItem[];
-  }) => {
-    const newRecord: DeliveryRecord = {
-      id: `del-${Date.now()}`,
-      material: delivery.material,
-      amountLabel: delivery.amountLabel,
-      stationName: delivery.stationName,
-      sector: delivery.sector,
-      points: delivery.points,
-      dateLabel: 'Ahora',
-    };
-
-    let addPet = 0;
-    let addAluminum = 0;
-    let addCardboard = 0;
-
-    if (delivery.items && delivery.items.length > 0) {
-      for (const item of delivery.items) {
-        const name = item.material.toLowerCase();
-        if (name.includes('pet')) addPet += item.kg;
-        else if (name.includes('lata') || name.includes('aluminio')) addAluminum += item.kg;
-        else addCardboard += item.kg;
-      }
-    } else {
-      addPet = Number((delivery.kg * 0.63).toFixed(1));
-      addAluminum = Number((delivery.kg * 0.21).toFixed(1));
-      addCardboard = Number((delivery.kg - addPet - addAluminum).toFixed(1));
-    }
-
+  const handleLogDelivery = (delivery: LogDeliveryInput) => {
+    const newRecord = buildDeliveryRecord(delivery);
     setDeliveries((prev) => [newRecord, ...prev]);
-    setUser((prev) => {
-      const nextPoints = prev.ecoPoints + delivery.points;
-      const nextLevel = Math.max(prev.level, Math.floor(nextPoints / 1000) + 1);
-      const nextPet = Number((prev.petKg + addPet).toFixed(1));
-      const nextAluminum = Number((prev.aluminumKg + addAluminum).toFixed(1));
-      const nextCardboard = Number((prev.cardboardKg + addCardboard).toFixed(1));
-      return {
-        ...prev,
-        ecoPoints: nextPoints,
-        level: nextLevel,
-        petKg: nextPet,
-        aluminumKg: nextAluminum,
-        cardboardKg: nextCardboard,
-        recycledKg: Number((nextPet + nextAluminum + nextCardboard).toFixed(1)),
-        drainsProtected: prev.drainsProtected + 1,
-      };
-    });
+    setUser((prev) => applyDeliveryToProfile(prev, delivery));
   };
 
   const handleRedeemReward = (
     reward: RewardItem,
     stationName?: string,
   ): RedeemedRewardRecord | null => {
-    if (user.ecoPoints < reward.cost) return null;
-    const now = Date.now();
-    const newClaim: RedeemedRewardRecord = {
-      id: `clm-${now}-${Math.floor(Math.random() * 1000)}`,
-      rewardId: reward.id,
-      userId: user.email,
-      title: stationName ? `${reward.title} · ${stationName}` : reward.title,
-      partner: reward.partner,
-      code: generateInternalCode(reward.id),
-      cost: reward.cost,
-      status: 'active',
-      timestamp: now,
-      stationName,
-    };
+    const newClaim = createRedeemedClaim(user, reward, stationName);
+    if (!newClaim) return null;
+
     setUser((prev) => ({
       ...prev,
       ecoPoints: prev.ecoPoints - reward.cost,
@@ -169,13 +79,7 @@ export default function App() {
   };
 
   const handleUpdateProfile = (payload: { fullName: string; email: string }) => {
-    const firstName = payload.fullName.split(/\s+/)[0] || user.name;
-    setUser((prev) => ({
-      ...prev,
-      name: firstName,
-      fullName: payload.fullName,
-      email: payload.email,
-    }));
+    setUser((prev) => applyUpdatedProfile(prev, payload));
   };
 
   const statusBarStyle =

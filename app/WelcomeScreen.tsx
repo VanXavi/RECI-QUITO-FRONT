@@ -2,7 +2,7 @@ import React from 'react';
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
-import type { AppThemeColors } from '../theme/colors';
+import type { AppThemeColors } from '../services/theme';
 
 interface WelcomeScreenProps {
   colors: AppThemeColors;
@@ -17,7 +17,7 @@ export function WelcomeScreen({ colors, onGoLogin, onGoSignUp }: WelcomeScreenPr
         <View style={styles.hero}>
           <View style={styles.logoCard}>
             <Image
-              source={require('../../assets/logo_reciquito.png')}
+              source={require('../assets/images/logo_reciquito.png')}
               style={styles.logoImg}
               resizeMode="contain"
             />
