@@ -1,7 +1,7 @@
+import type { ImageSourcePropType } from 'react-native';
+
 export type ScreenId = 'welcome' | 'login' | 'signup' | 'dashboard';
-
 export type DashboardTab = 'home' | 'map' | 'rewards' | 'profile';
-
 export type QuitoSector = 'San Roque' | 'Yavirac' | 'La Carolina' | 'Solanda';
 
 export interface UserProfile {
@@ -50,29 +50,11 @@ export interface RewardItem {
   sectorNote: string;
   cost: number;
   codePrefix: string;
-  imageUrl: string;
+  imageSource?: ImageSourcePropType;
+  isVectorArt?: boolean;
   imageFit: 'cover' | 'contain';
-  imageBgClass?: string;
   discountBadge?: string;
 }
-
-export const METRO_QUITO_STATIONS: string[] = [
-  'Quitumbe',
-  'Morán Valverde',
-  'Solanda',
-  'Cardenal de la Torre',
-  'El Recreo',
-  'La Magdalena',
-  'San Francisco',
-  'La Alameda',
-  'El Ejido',
-  'Universidad Central',
-  'La Pradera',
-  'La Carolina',
-  'Iñaquito',
-  'Jipijapa',
-  'El Labrador',
-];
 
 export interface RedeemedRewardRecord {
   id: string;
@@ -80,7 +62,7 @@ export interface RedeemedRewardRecord {
   userId: string;
   title: string;
   partner: string;
-  code: string;
+  code: string; // Interno únicamente, no se muestra en UI
   cost: number;
   status: 'active' | 'used';
   timestamp: number;
@@ -100,6 +82,24 @@ export interface ScannedQrTicket {
   totalKg: number;
   totalPoints: number;
 }
+
+export const METRO_QUITO_STATIONS: string[] = [
+  'Quitumbe',
+  'Morán Valverde',
+  'Solanda',
+  'Cardenal de la Torre',
+  'El Recreo',
+  'La Magdalena',
+  'San Francisco',
+  'La Alameda',
+  'El Ejido',
+  'Universidad Central',
+  'La Pradera',
+  'La Carolina',
+  'Iñaquito',
+  'Jipijapa',
+  'El Labrador',
+];
 
 export const QUITO_COLLECTION_POINTS: CollectionPoint[] = [
   {
@@ -225,7 +225,7 @@ export const QUITO_REWARDS: RewardItem[] = [
     sectorNote: 'Válido en todas las 15 estaciones',
     cost: 80,
     codePrefix: 'MTQ',
-    imageUrl: '/assets/aistudio/image_6d9f683b.png',
+    imageSource: require('../../assets/metro_card.png'),
     imageFit: 'cover',
   },
   {
@@ -238,9 +238,8 @@ export const QUITO_REWARDS: RewardItem[] = [
     sectorNote: 'Locales de Quito y centros comerciales',
     cost: 200,
     codePrefix: 'KFC',
-    imageUrl: '/assets/aistudio/kfc_combo_clean.png',
+    imageSource: require('../../assets/kfc_combo.png'),
     imageFit: 'contain',
-    imageBgClass: 'bg-white pt-7 px-2 pb-1',
     discountBadge: 'CUPÓN DE DESCUENTO',
   },
   {
@@ -253,9 +252,8 @@ export const QUITO_REWARDS: RewardItem[] = [
     sectorNote: 'Canje en mostrador y AutoMac',
     cost: 220,
     codePrefix: 'MCD',
-    imageUrl: '/assets/aistudio/image_efb139c3.png',
+    imageSource: require('../../assets/mcdonalds_combo.png'),
     imageFit: 'contain',
-    imageBgClass: 'bg-white pt-7 px-2 pb-1',
     discountBadge: 'CUPÓN DE DESCUENTO',
   },
   {
@@ -268,9 +266,8 @@ export const QUITO_REWARDS: RewardItem[] = [
     sectorNote: 'Promoción válida solo en KOBE Quito',
     cost: 250,
     codePrefix: 'KOB',
-    imageUrl: '/assets/aistudio/image_cc49c117.png',
+    imageSource: require('../../assets/kobe_combo.png'),
     imageFit: 'contain',
-    imageBgClass: 'bg-white pt-7 px-1.5 pb-1',
     discountBadge: 'CUPÓN DE DESCUENTO',
   },
   {
@@ -283,9 +280,8 @@ export const QUITO_REWARDS: RewardItem[] = [
     sectorNote: 'CCI, El Recreo, Condado y Scala',
     cost: 180,
     codePrefix: 'MLT',
-    imageUrl: '/assets/aistudio/image_2eb79e1b.png',
+    imageSource: require('../../assets/multicines_logo.png'),
     imageFit: 'contain',
-    imageBgClass: 'bg-white p-2.5',
   },
   {
     id: 'rew-teleferiqo',
@@ -297,9 +293,8 @@ export const QUITO_REWARDS: RewardItem[] = [
     sectorNote: 'Estación base Cruz Loma · Pichincha',
     cost: 500,
     codePrefix: 'TLF',
-    imageUrl: '/assets/teleferiqo_quito.svg',
+    isVectorArt: true,
     imageFit: 'contain',
-    imageBgClass: 'bg-white pt-6 px-2 pb-1',
     discountBadge: 'CUPÓN 2x1',
   },
   {
@@ -312,9 +307,8 @@ export const QUITO_REWARDS: RewardItem[] = [
     sectorNote: 'Locales de Quito · Helados con Queso',
     cost: 250,
     codePrefix: 'GMX',
-    imageUrl: '/assets/aistudio/image_bfa253e1.png',
+    imageSource: require('../../assets/gelatomix_promo.png'),
     imageFit: 'contain',
-    imageBgClass: 'bg-white pt-7 px-2 pb-1',
     discountBadge: 'CUPÓN DE DESCUENTO',
   },
 ];

@@ -1,13 +1,25 @@
-import { useEffect, useMemo, useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { X, TrainFront, MapPin, QrCode, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  FlatList,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { METRO_QUITO_STATIONS, type RedeemedRewardRecord } from '../types/reciquito';
-import { BrandBadgeLogo } from './BrandBadges';
-import { buildQrMatrix } from '../utils/qrMatrix';
+import type { AppThemeColors } from '../theme/colors';
+import { BrandBadge } from './BrandBadge';
+import { QrCodeSvg } from './QrCodeSvg';
 
 interface MetroTicketModalProps {
-  open: boolean;
+  visible: boolean;
   initialStep: 'select' | 'qr';
+  colors: AppThemeColors;
   tickets: RedeemedRewardRecord[];
   activeTicketId: string | null;
   onSelectTicket: (ticketId: string) => void;
@@ -17,8 +29,9 @@ interface MetroTicketModalProps {
 }
 
 export function MetroTicketModal({
-  open,
+  visible,
   initialStep,
+  colors,
   tickets,
   activeTicketId,
   onSelectTicket,
@@ -26,6 +39,7 @@ export function MetroTicketModal({
   onGenerateQr,
   onMarkUsed,
 }: MetroTicketModalProps) {
+  const insets = useSafeAreaInsets();
   const [step, setStep] = useState<'select' | 'qr'>(initialStep);
   const [station, setStation] = useState<string>(METRO_QUITO_STATIONS[0]);
 
@@ -37,16 +51,11 @@ export function MetroTicketModal({
   const displayStatus = activeTicket?.status ?? 'active';
 
   useEffect(() => {
-    if (open) {
+    if (visible) {
       setStep(initialStep);
       setStation(activeTicket?.stationName ?? METRO_QUITO_STATIONS[0]);
     }
-  }, [open, initialStep]);
-
-  const qrCells = useMemo(
-    () => buildQrMatrix(`${activeTicket?.id ?? 'new'}:${internalCode}:${displayStation}`),
-    [activeTicket?.id, internalCode, displayStation],
-  );
+  }, [visible, initialStep]);
 
   const handleConfirmStation = () => {
     onGenerateQr(station);
@@ -54,239 +63,482 @@ export function MetroTicketModal({
   };
 
   return (
-    <AnimatePresence>
-      {open && (
-        <>
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-            className="absolute inset-0 z-40 bg-slate-900/55 dark:bg-black/70 backdrop-blur-[2px]"
-          />
-          <motion.div
-            initial={{ y: '100%' }}
-            animate={{ y: 0 }}
-            exit={{ y: '100%' }}
-            transition={{ type: 'spring', stiffness: 300, damping: 28 }}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="metro-modal-title"
-            className="absolute bottom-0 left-0 right-0 z-50 rounded-t-3xl bg-white dark:bg-[#141816] text-[#0F172A] dark:text-white border-t border-[#E2E8F0] dark:border-[#222825] px-5 pt-3 pb-7 shadow-[0_-14px_40px_rgba(15,23,42,0.2)] dark:shadow-none max-h-[88%] overflow-y-auto phone-scroll"
-          >
-            <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-zinc-700 mx-auto mb-3" />
+    <Modal
+      visible={visible}
+      transparent
+      statusBarTranslucent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <View style={[styles.backdrop, { backgroundColor: colors.overlay }]}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              paddingBottom: Math.max(insets.bottom, 16) + 12,
+            },
+          ]}
+        >
+          <View style={[styles.handle, { backgroundColor: colors.border }]} />
 
-            <div className="flex items-center justify-between gap-3 mb-4">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-full border border-slate-200 dark:border-[#222825] overflow-hidden bg-white shrink-0">
-                  <BrandBadgeLogo brandId="rew-metro" />
-                </div>
-                <div className="min-w-0">
-                  <h3
-                    id="metro-modal-title"
-                    className="font-display text-[16px] font-extrabold truncate"
+          <View style={styles.headerRow}>
+            <View style={styles.headerLeft}>
+              <View style={[styles.badgeCircle, { borderColor: colors.border }]}>
+                <BrandBadge brandId="rew-metro" />
+              </View>
+              <View style={styles.headerTextWrap}>
+                <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
+                  {step === 'select'
+                    ? 'Elige tu estación de ingreso'
+                    : 'Boleto QR · Metro de Quito'}
+                </Text>
+                <Text style={[styles.subtitle, { color: colors.textMuted }]} numberOfLines={1}>
+                  {step === 'select'
+                    ? 'Línea 1 · 1 Viaje ($0.45 → $0.00)'
+                    : `Estación ${displayStation}`}
+                </Text>
+              </View>
+            </View>
+
+            <TouchableOpacity
+              onPress={onClose}
+              style={[styles.closeBtn, { backgroundColor: colors.surfaceMuted }]}
+            >
+              <Feather name="x" size={18} color={colors.textSecondary} />
+            </TouchableOpacity>
+          </View>
+
+          {step === 'select' ? (
+            <FlatList
+              data={METRO_QUITO_STATIONS}
+              keyExtractor={(item) => item}
+              showsVerticalScrollIndicator={false}
+              style={styles.stationList}
+              ListHeaderComponent={
+                <View style={styles.selectHeaderGap}>
+                  <View
+                    style={[
+                      styles.infoBox,
+                      { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                    ]}
                   >
-                    {step === 'select'
-                      ? 'Elige tu estación de ingreso'
-                      : 'Boleto QR · Metro de Quito'}
-                  </h3>
-                  <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 truncate">
-                    {step === 'select'
-                      ? 'Línea 1 · 1 Viaje ($0.45 → $0.00)'
-                      : `Estación ${displayStation}`}
-                  </p>
-                </div>
-              </div>
+                    <View style={styles.metroIconBox}>
+                      <Feather name="navigation" size={16} color="#E11D48" />
+                    </View>
+                    <View style={styles.infoTextWrap}>
+                      <Text style={[styles.infoTitle, { color: colors.text }]}>
+                        1 Viaje en Metro de Quito
+                      </Text>
+                      <Text style={[styles.infoDesc, { color: colors.textMuted }]}>
+                        Canje de 80 PUNTOS · Paga $0.00 en torniquete
+                      </Text>
+                    </View>
+                  </View>
 
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Cerrar boleto Metro de Quito"
-                className="min-h-[40px] min-w-[40px] rounded-full bg-slate-100 dark:bg-[#151917] hover:bg-slate-200 dark:hover:bg-[#1B201D] dark:border dark:border-[#262D2A] flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {step === 'select' ? (
-              <div className="space-y-4">
-                <div className="rounded-2xl bg-[#F4F7F5] dark:bg-[#0F1211] border border-[#E2E8F0] dark:border-[#222825] p-3.5 flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-[#E11D48]/12 text-[#E11D48] flex items-center justify-center shrink-0">
-                    <TrainFront className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[12.5px] font-semibold text-[#0F172A] dark:text-white">
-                      1 Viaje en Metro de Quito
-                    </p>
-                    <p className="text-[11.5px] text-slate-500 dark:text-zinc-400">
-                      Canje de 80 PUNTOS · Paga $0.00 en torniquete
-                    </p>
-                  </div>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="metro-station-select"
-                    className="block text-[12px] font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
-                  >
+                  <Text style={[styles.label, { color: colors.textSecondary }]}>
                     Estación de ingreso (Línea 1)
-                  </label>
-                  <div className="relative">
-                    <MapPin className="w-4 h-4 text-[#F97316] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <select
-                      id="metro-station-select"
-                      value={station}
-                      onChange={(e) => setStation(e.target.value)}
-                      className="w-full h-12 pl-10 pr-4 rounded-xl bg-[#F8FAFC] dark:bg-[#0F1211] border border-[#E2E8F0] dark:border-[#252C29] text-[13.5px] font-medium text-[#0F172A] dark:text-white focus:outline-none focus:border-[#22C55E] cursor-pointer"
+                  </Text>
+                </View>
+              }
+              renderItem={({ item: st, index: idx }) => {
+                const selected = station === st;
+                return (
+                  <TouchableOpacity
+                    onPress={() => setStation(st)}
+                    style={[
+                      styles.stationRow,
+                      {
+                        backgroundColor: selected
+                          ? colors.emeraldSoftBg
+                          : colors.surfaceAlt,
+                        borderColor: selected ? colors.emerald : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.stationText,
+                        {
+                          color: selected ? colors.emeraldSoftText : colors.text,
+                          fontWeight: selected ? '800' : '600',
+                        },
+                      ]}
                     >
-                      {METRO_QUITO_STATIONS.map((st, idx) => (
-                        <option key={st} value={st}>
-                          {idx + 1}. {st}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.97 }}
-                  onClick={handleConfirmStation}
-                  className="w-full min-h-[48px] rounded-2xl bg-[#F97316] hover:bg-[#EA580C] text-white font-display font-bold text-[14.5px] shadow-[0_10px_22px_-6px_rgba(249,115,22,0.42)] dark:shadow-none flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                      {idx + 1}. {st}
+                    </Text>
+                    {selected && (
+                      <Feather name="check-circle" size={16} color={colors.emerald} />
+                    )}
+                  </TouchableOpacity>
+                );
+              }}
+              ListFooterComponent={
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={handleConfirmStation}
+                  style={[
+                    styles.primaryOrangeBtn,
+                    { backgroundColor: colors.orange, marginTop: 8 },
+                  ]}
                 >
-                  <QrCode className="w-4 h-4 shrink-0" />
-                  <span>Generar Boleto QR</span>
-                </motion.button>
-              </div>
-            ) : (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.97 }}
-                animate={{ opacity: 1, scale: 1 }}
-                transition={{ duration: 0.2 }}
-                className="space-y-3.5"
-              >
-                {/* Minimalist Horizontal Selector when multiple Metro tickets exist */}
+                  <MaterialCommunityIcons name="qrcode" size={17} color="#FFFFFF" />
+                  <Text style={styles.primaryBtnText}>Generar Boleto QR</Text>
+                </TouchableOpacity>
+              }
+            />
+          ) : (
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <View style={styles.bodyGap}>
                 {tickets.length > 1 && (
-                  <div
-                    role="tablist"
-                    aria-label="Seleccionar boleto del Metro"
-                    className="flex items-center gap-1.5 overflow-x-auto pb-1 phone-scroll"
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.tabsRow}
                   >
                     {tickets.map((t, index) => {
                       const selected = t.id === activeTicket?.id;
                       const used = t.status === 'used';
                       return (
-                        <button
+                        <TouchableOpacity
                           key={t.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={selected}
-                          onClick={() => onSelectTicket(t.id)}
-                          className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11.5px] font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
-                            selected
-                              ? 'bg-[#16A34A] dark:bg-[#19733C] border-transparent text-white'
-                              : 'bg-[#F4F7F5] dark:bg-[#0F1211] border-[#E2E8F0] dark:border-[#222825] text-slate-600 dark:text-zinc-300 hover:bg-slate-200/70 dark:hover:bg-[#1B201D]'
-                          } ${used && !selected ? 'opacity-65' : ''}`}
+                          onPress={() => onSelectTicket(t.id)}
+                          style={[
+                            styles.tabChip,
+                            {
+                              backgroundColor: selected
+                                ? colors.emerald
+                                : colors.surfaceMuted,
+                              borderColor: selected ? colors.emerald : colors.border,
+                              opacity: used && !selected ? 0.65 : 1,
+                            },
+                          ]}
                         >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                              selected
-                                ? used
-                                  ? 'bg-white/60'
-                                  : 'bg-white'
-                                : used
-                                  ? 'bg-slate-400 dark:bg-zinc-500'
-                                  : 'bg-[#22C55E]'
-                            }`}
+                          <View
+                            style={[
+                              styles.tabDot,
+                              {
+                                backgroundColor: selected
+                                  ? '#FFFFFF'
+                                  : used
+                                    ? colors.textMuted
+                                    : colors.emerald,
+                              },
+                            ]}
                           />
-                          <span>
+                          <Text
+                            style={[
+                              styles.tabText,
+                              { color: selected ? '#FFFFFF' : colors.textSecondary },
+                            ]}
+                          >
                             Boleto {index + 1} · {t.stationName ?? 'Quito'}
-                          </span>
-                        </button>
+                          </Text>
+                        </TouchableOpacity>
                       );
                     })}
-                  </div>
+                  </ScrollView>
                 )}
 
-                <div className="rounded-2xl bg-[#F4F7F5] dark:bg-[#0F1211] border border-[#E2E8F0] dark:border-[#222825] p-4 flex flex-col items-center text-center">
-                  <div className="flex flex-wrap items-center justify-center gap-2 mb-3">
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#16A34A]/12 text-[#16A34A] dark:text-[#22C55E] text-[12px] font-bold">
-                      <MapPin className="w-3.5 h-3.5" />
-                      <span>Estación {displayStation}</span>
-                    </div>
-                    <span
-                      className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                        displayStatus === 'used'
-                          ? 'bg-slate-200/80 dark:bg-[#1C211E] text-slate-500 dark:text-zinc-400'
-                          : 'bg-[#22C55E]/15 text-[#16A34A] dark:text-[#22C55E]'
-                      }`}
+                <View
+                  style={[
+                    styles.qrCard,
+                    { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                  ]}
+                >
+                  <View style={styles.pillsRow}>
+                    <View
+                      style={[
+                        styles.stationPill,
+                        { backgroundColor: colors.emeraldSoftBg },
+                      ]}
                     >
-                      {displayStatus === 'used' ? 'Usado' : 'Activo'}
-                    </span>
-                  </div>
-
-                  {/* Crisp High-Contrast QR Code on Pure White Surface */}
-                  <div
-                    className={`bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm dark:shadow-none ${
-                      displayStatus === 'used' ? 'opacity-60' : ''
-                    }`}
-                  >
-                    <svg
-                      viewBox="0 0 21 21"
-                      className="w-40 h-40 block"
-                      shapeRendering="crispEdges"
-                      role="img"
-                      aria-label={`Código QR de ingreso para estación ${displayStation}`}
+                      <Feather name="map-pin" size={12} color={colors.emerald} />
+                      <Text style={[styles.stationPillText, { color: colors.emerald }]}>
+                        Estación {displayStation}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.statusPill,
+                        {
+                          backgroundColor:
+                            displayStatus === 'used'
+                              ? colors.border
+                              : colors.emeraldSoftBg,
+                        },
+                      ]}
                     >
-                      <rect width="21" height="21" fill="#FFFFFF" />
-                      {qrCells.map((row, r) =>
-                        row.map((filled, c) =>
-                          filled ? (
-                            <rect
-                              key={`${r}-${c}`}
-                              x={c}
-                              y={r}
-                              width="1"
-                              height="1"
-                              fill="#0F172A"
-                            />
-                          ) : null,
-                        ),
-                      )}
-                    </svg>
-                  </div>
+                      <Text
+                        style={[
+                          styles.statusPillText,
+                          {
+                            color:
+                              displayStatus === 'used'
+                                ? colors.textMuted
+                                : colors.emerald,
+                          },
+                        ]}
+                      >
+                        {displayStatus === 'used' ? 'Usado' : 'Activo'}
+                      </Text>
+                    </View>
+                  </View>
 
-                  <p className="mt-3 text-[12px] font-medium text-slate-600 dark:text-zinc-300">
+                  <QrCodeSvg
+                    seed={`${activeTicket?.id ?? 'new'}:${internalCode}:${displayStation}`}
+                    size={162}
+                    dimmed={displayStatus === 'used'}
+                  />
+
+                  <Text style={[styles.qrCaption, { color: colors.textSecondary }]}>
                     {displayStatus === 'used'
                       ? 'Boleto validado en torniquete'
                       : 'Válido para 1 ingreso • Escanea en el lector del torniquete'}
-                  </p>
-                </div>
+                  </Text>
+                </View>
 
-                <div className="space-y-2">
-                  {displayStatus === 'active' && activeTicket && (
-                    <button
-                      type="button"
-                      onClick={() => onMarkUsed(activeTicket.id)}
-                      className="w-full min-h-[42px] rounded-2xl bg-[#F4F7F5] dark:bg-[#151917] hover:bg-slate-200/70 dark:hover:bg-[#1B201D] border border-[#E2E8F0] dark:border-[#262D2A] text-[13px] font-semibold text-slate-700 dark:text-zinc-200 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
-                    >
-                      <CheckCircle2 className="w-4 h-4 text-slate-500 dark:text-zinc-400" />
-                      <span>Marcar como usado</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="w-full min-h-[46px] rounded-2xl bg-[#16A34A] dark:bg-[#19733C] hover:bg-[#15803D] dark:hover:bg-[#1E8245] text-white font-display font-bold text-[14px] cursor-pointer transition-colors"
+                {displayStatus === 'active' && activeTicket && (
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={() => onMarkUsed(activeTicket.id)}
+                    style={[
+                      styles.secondaryBtn,
+                      { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                    ]}
                   >
-                    Listo
-                  </button>
-                </div>
-              </motion.div>
-            )}
-          </motion.div>
-        </>
-      )}
-    </AnimatePresence>
+                    <Feather name="check-circle" size={16} color={colors.textMuted} />
+                    <Text style={[styles.secondaryBtnText, { color: colors.textSecondary }]}>
+                      Marcar como usado
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={onClose}
+                  style={[styles.primaryGreenBtn, { backgroundColor: colors.emerald }]}
+                >
+                  <Text style={styles.primaryBtnText}>Listo</Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          )}
+        </View>
+      </View>
+    </Modal>
   );
 }
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderTopWidth: 1,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 28,
+    maxHeight: '88%',
+  },
+  handle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 14,
+    gap: 10,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    flex: 1,
+  },
+  badgeCircle: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1,
+    overflow: 'hidden',
+    backgroundColor: '#FFFFFF',
+  },
+  headerTextWrap: {
+    flex: 1,
+  },
+  title: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  subtitle: {
+    fontSize: 12,
+    marginTop: 1,
+  },
+  closeBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bodyGap: {
+    gap: 12,
+  },
+  selectHeaderGap: {
+    gap: 12,
+    marginBottom: 8,
+  },
+  infoBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  metroIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: 'rgba(225, 29, 72, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  infoTextWrap: {
+    flex: 1,
+  },
+  infoTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  infoDesc: {
+    fontSize: 11.5,
+    marginTop: 2,
+  },
+  label: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  stationList: {
+    maxHeight: 400,
+  },
+  stationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 6,
+  },
+  stationText: {
+    fontSize: 13.5,
+  },
+  tabsRow: {
+    gap: 8,
+    paddingBottom: 4,
+  },
+  tabChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  tabDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  tabText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  qrCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 18,
+    alignItems: 'center',
+  },
+  pillsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 14,
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+  },
+  stationPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  stationPillText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  statusPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  statusPillText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  qrCaption: {
+    marginTop: 12,
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  primaryOrangeBtn: {
+    minHeight: 48,
+    borderRadius: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  primaryGreenBtn: {
+    minHeight: 46,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14.5,
+    fontWeight: '800',
+  },
+  secondaryBtn: {
+    minHeight: 44,
+    borderRadius: 16,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  secondaryBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+});

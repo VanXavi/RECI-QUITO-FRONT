@@ -29,7 +29,6 @@ export function buildQrMatrix(seedText: string): boolean[][] {
   placeFinder(0, size - 7);
   placeFinder(size - 7, 0);
 
-  // Timing patterns
   for (let i = 8; i < size - 8; i++) {
     reserved[6][i] = true;
     reserved[i][6] = true;
@@ -37,7 +36,6 @@ export function buildQrMatrix(seedText: string): boolean[][] {
     grid[i][6] = i % 2 === 0;
   }
 
-  // Deterministic pseudo-random modules seeded by internal claim metadata
   let hash = 2166136261;
   for (let i = 0; i < seedText.length; i++) {
     hash ^= seedText.charCodeAt(i);

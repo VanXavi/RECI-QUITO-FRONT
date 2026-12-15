@@ -1,6 +1,0 @@
-{
-  "name": "RECI-QUITO",
-  "description": "Prototipo interactivo de la app móvil RECI-QUITO para incentivar el reciclaje urbano y prevenir inundaciones en Quito.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
