@@ -1,10 +1,24 @@
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import Svg, { Line, Path, Rect } from 'react-native-svg';
-import { Feather } from '@expo/vector-icons';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import MapView, { Marker, type MapType } from 'react-native-maps';
+import * as Location from 'expo-location';
+import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { CollectionPoint } from '../../../src/types/reciquito';
 import type { AppThemeColors } from '../../../services/theme';
-import { QUITO_MAP_SECTORS, useQuitoMapFilter } from '../hooks';
+import {
+  fetchRecyclingStations,
+  OFFICIAL_QUITO_STATIONS,
+  type RecyclingStation,
+  type StationZone,
+} from '../../../services/recycling/stationsService';
 
 interface QuitoMapViewProps {
   isDark: boolean;
@@ -15,38 +29,308 @@ interface QuitoMapViewProps {
   onRegisterAtPoint: (point: CollectionPoint) => void;
 }
 
+const ZONE_FILTERS: Array<'Todos' | StationZone> = [
+  'Todos',
+  'NORTE',
+  'CENTRO',
+  'SUR',
+  'VALLES',
+];
+
+const QUITO_INITIAL_REGION = {
+  latitude: -0.215,
+  longitude: -78.485,
+  latitudeDelta: 0.24,
+  longitudeDelta: 0.24,
+};
+
+function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function formatDistance(km?: number): string {
+  if (km === undefined) return 'Calculando...';
+  if (km < 1) return `${Math.round(km * 1000)} m`;
+  return `${km.toFixed(1)} km`;
+}
+
+function isStationOpenNow(): boolean {
+  const now = new Date();
+  const hour = now.getHours();
+  return hour >= 9 && hour < 22;
+}
+
 export function QuitoMapView({
-  isDark,
   colors,
   points,
   selectedPoint,
   onSelectPoint,
   onRegisterAtPoint,
 }: QuitoMapViewProps) {
-  const { activeSector, filteredPoints, handleSelectSector } = useQuitoMapFilter(
-    points,
-    onSelectPoint,
+  const insets = useSafeAreaInsets();
+  const mapRef = useRef<MapView | null>(null);
+  const [stations, setStations] = useState<RecyclingStation[]>(OFFICIAL_QUITO_STATIONS);
+  const [activeZone, setActiveZone] = useState<'Todos' | StationZone>('Todos');
+  const [selectedStation, setSelectedStation] = useState<RecyclingStation>(
+    OFFICIAL_QUITO_STATIONS[0],
+  );
+  const [userCoords, setUserCoords] = useState<{ latitude: number; longitude: number } | null>(
+    null,
+  );
+  const [hasLocationPermission, setHasLocationPermission] = useState(false);
+  const [isMaximized, setIsMaximized] = useState(false);
+  const [mapType, setMapType] = useState<MapType>('standard');
+
+  const attachDistances = (
+    list: RecyclingStation[],
+    coords: { latitude: number; longitude: number } | null,
+  ): RecyclingStation[] => {
+    if (!coords) return list;
+    return list.map((s) => ({
+      ...s,
+      distanceKm:
+        s.distanceKm ?? haversineKm(coords.latitude, coords.longitude, s.lat, s.lng),
+    }));
+  };
+
+  const findNearest = (list: RecyclingStation[]): RecyclingStation => {
+    return list.reduce((best, curr) => {
+      const bestDist = best.distanceKm ?? Number.POSITIVE_INFINITY;
+      const currDist = curr.distanceKm ?? Number.POSITIVE_INFINITY;
+      return currDist < bestDist ? curr : best;
+    }, list[0]);
+  };
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      let coords: { latitude: number; longitude: number } | null = null;
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status === 'granted') {
+          if (mounted) setHasLocationPermission(true);
+          const pos = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          });
+          coords = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+          if (mounted) setUserCoords(coords);
+        }
+      } catch {
+        // Sin GPS: se carga sin coordenadas
+      }
+
+      const loaded = await fetchRecyclingStations(coords?.latitude, coords?.longitude);
+      const withDistances = attachDistances(loaded, coords);
+      if (mounted && withDistances.length > 0) {
+        setStations(withDistances);
+        setSelectedStation(coords ? findNearest(withDistances) : withDistances[0]);
+      }
+    })();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const filteredStations = useMemo(
+    () =>
+      activeZone === 'Todos'
+        ? stations
+        : stations.filter((s) => s.zone === activeZone),
+    [activeZone, stations],
+  );
+
+  const nearestStation = useMemo(() => findNearest(stations), [stations]);
+  const openNow = isStationOpenNow();
+
+  const handleSelectStation = (station: RecyclingStation, focusCamera = false) => {
+    setSelectedStation(station);
+    const matchingPoint =
+      points.find((p) => p.name.toLowerCase().includes(station.name.toLowerCase())) ??
+      selectedPoint;
+    onSelectPoint(matchingPoint);
+
+    if (focusCamera) {
+      mapRef.current?.animateToRegion(
+        {
+          latitude: station.lat,
+          longitude: station.lng,
+          latitudeDelta: 0.04,
+          longitudeDelta: 0.04,
+        },
+        450,
+      );
+    }
+  };
+
+  const handleCenterUserLocation = async () => {
+    let coords = userCoords;
+    if (!coords) {
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status === 'granted') {
+          setHasLocationPermission(true);
+          const pos = await Location.getCurrentPositionAsync({
+            accuracy: Location.Accuracy.Balanced,
+          });
+          coords = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+          setUserCoords(coords);
+        }
+      } catch {
+        return;
+      }
+    }
+    if (!coords) return;
+
+    const updated = attachDistances(stations, coords);
+    setStations(updated);
+    const closest = findNearest(updated);
+    handleSelectStation(closest);
+
+    mapRef.current?.animateToRegion(
+      {
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        latitudeDelta: 0.05,
+        longitudeDelta: 0.05,
+      },
+      450,
+    );
+  };
+
+  const handleResetNorth = () => {
+    mapRef.current?.animateCamera({ heading: 0, pitch: 0 }, { duration: 350 });
+  };
+
+  const handleToggleMapType = () => {
+    setMapType((prev) => (prev === 'standard' ? 'hybrid' : 'standard'));
+  };
+
+  const statusColor =
+    selectedStation.status === 'ACTIVE'
+      ? '#16A34A'
+      : selectedStation.status === 'FULL'
+        ? '#EF4444'
+        : '#F59E0B';
+
+  const renderMapContent = (fullscreen: boolean) => (
+    <View
+      style={[
+        fullscreen ? styles.mapWrapFullscreen : styles.mapWrap,
+        { borderColor: colors.border },
+      ]}
+    >
+      <MapView
+        ref={mapRef}
+        style={styles.map}
+        mapType={mapType}
+        initialRegion={QUITO_INITIAL_REGION}
+        showsUserLocation={hasLocationPermission}
+        showsMyLocationButton={false}
+      >
+        {filteredStations.map((station) => {
+          const isSelected = station.id === selectedStation.id;
+          return (
+            <Marker
+              key={station.id}
+              coordinate={{ latitude: station.lat, longitude: station.lng }}
+              title={station.name}
+              description={station.reference}
+              pinColor={isSelected ? '#F97316' : '#10B981'}
+              onPress={() => handleSelectStation(station)}
+            />
+          );
+        })}
+      </MapView>
+
+      {/* Top-right Maximize / Minimize */}
+      <TouchableOpacity
+        activeOpacity={0.85}
+        onPress={() => setIsMaximized((v) => !v)}
+        style={[
+          styles.maximizeBtn,
+          fullscreen && {
+            top: Math.max(insets.top, 44) + 14,
+            right: 16,
+            width: 'auto',
+            paddingHorizontal: 14,
+            flexDirection: 'row',
+            gap: 6,
+          },
+        ]}
+      >
+        <Feather
+          name={fullscreen ? 'minimize-2' : 'maximize-2'}
+          size={17}
+          color="#FFFFFF"
+        />
+        {fullscreen && (
+          <Text style={styles.maximizeBtnText}>Minimizar</Text>
+        )}
+      </TouchableOpacity>
+
+      {/* Bottom-right floating controls */}
+      <View style={styles.floatingControls}>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={handleResetNorth}
+          style={styles.controlBtn}
+        >
+          <MaterialCommunityIcons name="compass-outline" size={19} color="#FFFFFF" />
+        </TouchableOpacity>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={handleToggleMapType}
+          style={styles.controlBtn}
+        >
+          <Feather name="layers" size={18} color="#FFFFFF" />
+        </TouchableOpacity>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          onPress={handleCenterUserLocation}
+          style={styles.controlBtn}
+        >
+          <MaterialCommunityIcons name="crosshairs-gps" size={19} color="#FFFFFF" />
+        </TouchableOpacity>
+      </View>
+    </View>
   );
 
   return (
     <View style={styles.container}>
-      {/* Sector Filter Pills */}
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.filterRow}
       >
-        {QUITO_MAP_SECTORS.map((sector) => {
-          const active = activeSector === sector;
+        {ZONE_FILTERS.map((zone) => {
+          const active = activeZone === zone;
           return (
             <TouchableOpacity
-              key={sector}
+              key={zone}
               activeOpacity={0.8}
-              onPress={() => handleSelectSector(sector)}
+              onPress={() => {
+                setActiveZone(zone);
+                const first =
+                  zone === 'Todos'
+                    ? stations[0]
+                    : stations.find((s) => s.zone === zone);
+                if (first) handleSelectStation(first, true);
+              }}
               style={[
                 styles.filterChip,
                 {
-                  backgroundColor: active ? colors.emerald : colors.surfaceMuted,
+                  backgroundColor: active ? colors.emerald : colors.surface,
                   borderColor: active ? colors.emerald : colors.border,
                 },
               ]}
@@ -57,106 +341,32 @@ export function QuitoMapView({
                   { color: active ? '#FFFFFF' : colors.textSecondary },
                 ]}
               >
-                {sector}
+                {zone === 'Todos' ? 'Todos (18)' : zone}
               </Text>
             </TouchableOpacity>
           );
         })}
       </ScrollView>
 
-      {/* Native Quito Map Card */}
-      <View
+      {!isMaximized && renderMapContent(false)}
+
+      {/* Nearest Station Banner */}
+      <TouchableOpacity
+        activeOpacity={0.85}
+        onPress={() => handleSelectStation(nearestStation, true)}
         style={[
-          styles.mapCard,
-          {
-            backgroundColor: isDark ? '#0F1512' : '#EEF5F0',
-            borderColor: colors.border,
-          },
+          styles.nearestBanner,
+          { backgroundColor: colors.emeraldSoftBg, borderColor: colors.emerald },
         ]}
       >
-        <Svg width="100%" height="100%" viewBox="0 0 320 260" style={StyleSheet.absoluteFill}>
-          <Rect x={0} y={0} width={320} height={260} fill={isDark ? '#0F1512' : '#EEF5F0'} />
-          {/* Pichincha Western Foothills */}
-          <Path
-            d="M0 0 L72 0 Q88 70 62 140 T70 260 L0 260 Z"
-            fill={isDark ? '#14231B' : '#D9EDE0'}
-          />
-          {/* Parks: La Carolina & El Ejido */}
-          <Rect x={190} y={42} width={36} height={26} rx={8} fill={isDark ? '#1A3A27' : '#BDE7C9'} />
-          <Rect x={144} y={96} width={28} height={18} rx={6} fill={isDark ? '#1A3A27' : '#BDE7C9'} />
-          {/* Main North-South Quito Avenues */}
-          <Line
-            x1={165}
-            y1={8}
-            x2={142}
-            y2={252}
-            stroke={isDark ? '#25332C' : '#CBD5E1'}
-            strokeWidth={3}
-            strokeDasharray="6 4"
-          />
-          <Line
-            x1={108}
-            y1={12}
-            x2={96}
-            y2={248}
-            stroke={isDark ? '#1F2C26' : '#DCE4EC'}
-            strokeWidth={2}
-          />
-          {/* Metro Line 1 */}
-          <Path
-            d="M198 32 Q166 112 138 228"
-            fill="none"
-            stroke="#16A34A"
-            strokeWidth={2.5}
-            strokeOpacity={0.55}
-          />
-        </Svg>
-
-        <View
-          style={[
-            styles.mapBadge,
-            {
-              backgroundColor: isDark
-                ? 'rgba(20, 24, 22, 0.88)'
-                : 'rgba(255, 255, 255, 0.88)',
-            },
-          ]}
+        <Feather name="navigation" size={14} color={colors.emerald} />
+        <Text
+          style={[styles.nearestText, { color: colors.emeraldSoftText }]}
+          numberOfLines={1}
         >
-          <Text style={[styles.mapBadgeText, { color: colors.textMuted }]}>
-            Quito · Pichincha
-          </Text>
-        </View>
-
-        {/* Interactive Pins */}
-        {filteredPoints.map((pt) => {
-          const isSelected = pt.id === selectedPoint.id;
-          return (
-            <Pressable
-              key={pt.id}
-              onPress={() => onSelectPoint(pt)}
-              style={[
-                styles.pinWrapper,
-                {
-                  left: `${pt.coords.x}%`,
-                  top: `${pt.coords.y}%`,
-                },
-              ]}
-            >
-              <View
-                style={[
-                  styles.pinCircle,
-                  {
-                    backgroundColor: isSelected ? colors.orange : colors.emerald,
-                    transform: [{ scale: isSelected ? 1.15 : 1 }],
-                  },
-                ]}
-              >
-                <Feather name="map-pin" size={13} color="#FFFFFF" />
-              </View>
-            </Pressable>
-          );
-        })}
-      </View>
+          Más cercano: {nearestStation.name} • a {formatDistance(nearestStation.distanceKm)} de ti
+        </Text>
+      </TouchableOpacity>
 
       {/* Selected Station Detail Card */}
       <View
@@ -168,202 +378,192 @@ export function QuitoMapView({
         <View style={styles.detailHeader}>
           <View style={styles.detailTitleWrap}>
             <Text style={[styles.detailTitle, { color: colors.text }]} numberOfLines={1}>
-              {selectedPoint.name}
+              {selectedStation.name}
             </Text>
-            <Text style={[styles.detailAddress, { color: colors.textMuted }]} numberOfLines={1}>
-              {selectedPoint.address} · {selectedPoint.distanceKm}
-            </Text>
-          </View>
-          <View style={[styles.sectorBadge, { backgroundColor: colors.emeraldSoftBg }]}>
-            <Text style={[styles.sectorBadgeText, { color: colors.emeraldSoftText }]}>
-              {selectedPoint.sector}
+            <Text style={[styles.detailRef, { color: colors.textMuted }]} numberOfLines={1}>
+              {selectedStation.zone} · {selectedStation.reference}
             </Text>
           </View>
-        </View>
-
-        <View style={styles.capacityRow}>
-          <Text style={[styles.capacityLabel, { color: colors.textMuted }]}>
-            Capacidad disponible ({100 - selectedPoint.capacityPercent}% libre)
-          </Text>
-          <Text style={[styles.capacityValue, { color: colors.emerald }]}>
-            {selectedPoint.hours}
-          </Text>
-        </View>
-        <View style={[styles.progressTrack, { backgroundColor: colors.surfaceMuted }]}>
-          <View
-            style={[
-              styles.progressFill,
-              {
-                width: `${selectedPoint.capacityPercent}%`,
-                backgroundColor: colors.emerald,
-              },
-            ]}
-          />
-        </View>
-
-        <View style={styles.materialsRow}>
-          {selectedPoint.materials.map((mat) => (
+          <View style={{ flexDirection: 'row', gap: 6 }}>
             <View
-              key={mat}
               style={[
-                styles.matTag,
-                { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                styles.statusBadge,
+                { backgroundColor: openNow ? '#16A34A18' : '#EF444418' },
               ]}
             >
-              <Text style={[styles.matTagText, { color: colors.textSecondary }]}>{mat}</Text>
+              <Text
+                style={[
+                  styles.statusText,
+                  { color: openNow ? '#16A34A' : '#EF4444' },
+                ]}
+              >
+                {openNow ? 'ABIERTO AHORA' : 'CERRADO'}
+              </Text>
             </View>
-          ))}
+            <View style={[styles.statusBadge, { backgroundColor: `${statusColor}18` }]}>
+              <Text style={[styles.statusText, { color: statusColor }]}>
+                {selectedStation.status}
+              </Text>
+            </View>
+          </View>
         </View>
+
+        <View style={styles.metaRow}>
+          <Text style={[styles.metaText, { color: colors.textSecondary }]}>
+            🕒 {selectedStation.schedule}
+          </Text>
+          <Text style={[styles.metaText, { color: colors.textSecondary }]}>
+            📊 Llenado: {selectedStation.fillLevel}%
+          </Text>
+          {selectedStation.distanceKm !== undefined && (
+            <Text style={[styles.metaText, { color: colors.emerald, fontWeight: '700' }]}>
+              📍 a {formatDistance(selectedStation.distanceKm)} de ti
+            </Text>
+          )}
+        </View>
+
+        <Text style={[styles.materialsText, { color: colors.textMuted }]}>
+          Materiales: {selectedStation.materials.join(' · ')}
+        </Text>
 
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={() => onRegisterAtPoint(selectedPoint)}
+          onPress={() =>
+            onRegisterAtPoint({
+              ...selectedPoint,
+              id: selectedStation.id,
+              name: selectedStation.name,
+            })
+          }
           style={[styles.registerBtn, { backgroundColor: colors.orange }]}
         >
           <Feather name="plus-circle" size={16} color="#FFFFFF" />
           <Text style={styles.registerBtnText}>Registrar entrega aquí</Text>
         </TouchableOpacity>
       </View>
+
+      <Modal
+        visible={isMaximized}
+        animationType="slide"
+        onRequestClose={() => setIsMaximized(false)}
+      >
+        <View style={styles.fullscreenModal}>{renderMapContent(true)}</View>
+      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    gap: 12,
-  },
-  filterRow: {
-    gap: 8,
-    paddingVertical: 2,
-  },
+  container: { gap: 12 },
+  filterRow: { gap: 8, paddingVertical: 2 },
   filterChip: {
-    paddingHorizontal: 13,
-    paddingVertical: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: 999,
     borderWidth: 1,
   },
-  filterText: {
+  filterText: { fontSize: 12, fontWeight: '700' },
+  mapWrap: {
+    height: 310,
+    borderRadius: 20,
+    overflow: 'hidden',
+    borderWidth: 1,
+    position: 'relative',
+  },
+  mapWrapFullscreen: {
+    flex: 1,
+    position: 'relative',
+  },
+  fullscreenModal: {
+    flex: 1,
+    backgroundColor: '#000000',
+  },
+  map: {
+    width: '100%',
+    height: '100%',
+  },
+  maximizeBtn: {
+    position: 'absolute',
+    top: 14,
+    right: 14,
+    minWidth: 44,
+    minHeight: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 50,
+    elevation: 10,
+  },
+  maximizeBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  floatingControls: {
+    position: 'absolute',
+    bottom: 14,
+    right: 14,
+    gap: 8,
+  },
+  controlBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(15, 23, 42, 0.82)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  nearestBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  nearestText: {
+    flex: 1,
     fontSize: 12,
     fontWeight: '700',
   },
-  mapCard: {
-    height: 230,
-    borderRadius: 20,
-    borderWidth: 1,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  mapBadge: {
-    position: 'absolute',
-    top: 10,
-    left: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  mapBadgeText: {
-    fontSize: 10.5,
-    fontWeight: '700',
-  },
-  pinWrapper: {
-    position: 'absolute',
-    marginLeft: -15,
-    marginTop: -15,
-  },
-  pinCircle: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-    elevation: 4,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-  },
   detailCard: {
-    borderRadius: 20,
+    borderRadius: 18,
     borderWidth: 1,
-    padding: 15,
-    gap: 10,
+    padding: 14,
+    gap: 8,
   },
   detailHeader: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 10,
   },
-  detailTitleWrap: {
-    flex: 1,
-  },
-  detailTitle: {
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  detailAddress: {
-    fontSize: 12,
-    marginTop: 2,
-  },
-  sectorBadge: {
-    paddingHorizontal: 9,
+  detailTitleWrap: { flex: 1 },
+  detailTitle: { fontSize: 15, fontWeight: '800' },
+  detailRef: { fontSize: 12, marginTop: 2 },
+  statusBadge: {
+    paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 999,
   },
-  sectorBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  capacityRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  capacityLabel: {
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
-  capacityValue: {
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
-  progressTrack: {
-    height: 6,
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 999,
-  },
-  materialsRow: {
+  statusText: { fontSize: 10, fontWeight: '800' },
+  metaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 6,
+    gap: 12,
   },
-  matTag: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  matTagText: {
-    fontSize: 11,
-    fontWeight: '600',
-  },
+  metaText: { fontSize: 12 },
+  materialsText: { fontSize: 12 },
   registerBtn: {
-    minHeight: 46,
-    borderRadius: 14,
+    marginTop: 4,
+    minHeight: 42,
+    borderRadius: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
-  registerBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13.5,
-    fontWeight: '800',
-  },
+  registerBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
 });

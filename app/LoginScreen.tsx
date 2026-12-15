@@ -21,6 +21,7 @@ interface LoginScreenProps {
   onBack: () => void;
   onGoSignUp: () => void;
   onLoginSuccess: (profile: UserProfile) => void;
+  onDemoLogin?: () => void;
 }
 
 export function LoginScreen({
@@ -28,6 +29,7 @@ export function LoginScreen({
   onBack,
   onGoSignUp,
   onLoginSuccess,
+  onDemoLogin,
 }: LoginScreenProps) {
   const {
     email,
@@ -137,6 +139,26 @@ export function LoginScreen({
               {loading ? 'Ingresando...' : 'Ingresar'}
             </Text>
           </TouchableOpacity>
+
+          {onDemoLogin && (
+            <TouchableOpacity
+              activeOpacity={0.86}
+              onPress={onDemoLogin}
+              style={[
+                styles.submitBtn,
+                {
+                  marginTop: 10,
+                  backgroundColor: colors.surfaceAlt,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Text style={[styles.submitBtnText, { color: colors.text }]}>
+                Entrar sin conexión (Modo Demo)
+              </Text>
+            </TouchableOpacity>
+          )}
 
           <TouchableOpacity onPress={onGoSignUp} style={styles.switchLink}>
             <Text style={[styles.switchText, { color: colors.textMuted }]}>

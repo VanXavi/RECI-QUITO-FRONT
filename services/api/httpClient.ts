@@ -1,4 +1,4 @@
-import { EXPO_ENV } from './env';
+import { DEV_BYPASS_AUTH, EXPO_ENV } from './env';
 
 export interface HttpRequestOptions extends Omit<RequestInit, 'body'> {
   body?: unknown;
@@ -66,7 +66,7 @@ async function tryRefreshTokens(): Promise<boolean> {
       body: JSON.stringify({ refresh_token: refreshToken }),
     });
     if (!res.ok) {
-      clearTokens();
+      if (!DEV_BYPASS_AUTH) clearTokens();
       return false;
     }
     const raw = (await res.json()) as Record<string, unknown>;
@@ -90,13 +90,13 @@ async function tryRefreshTokens(): Promise<boolean> {
       }
     }
     if (!nextAccess) {
-      clearTokens();
+      if (!DEV_BYPASS_AUTH) clearTokens();
       return false;
     }
     setTokens(nextAccess, nextRefresh);
     return true;
   } catch {
-    clearTokens();
+    if (!DEV_BYPASS_AUTH) clearTokens();
     return false;
   }
 }

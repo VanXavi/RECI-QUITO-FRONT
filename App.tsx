@@ -13,6 +13,7 @@ import {
   createRedeemedClaim,
   type LogDeliveryInput,
 } from './services/recompensas';
+import { DEV_BYPASS_AUTH } from './services/api/env';
 import { getThemeColors } from './services/theme';
 import {
   DEFAULT_USER,
@@ -25,12 +26,25 @@ import {
   type UserProfile,
 } from './src/types/reciquito';
 
+const DEV_DEMO_USER: UserProfile = {
+  ...DEFAULT_USER,
+  name: 'Xavier',
+  fullName: 'Xavier Sevilla',
+  email: 'xvan9411@gmail.com',
+  ecoPoints: 450,
+  level: 'Brote',
+};
+
 export default function App() {
   const systemScheme = useColorScheme();
-  const [screen, setScreen] = useState<ScreenId>('welcome');
+  const [screen, setScreen] = useState<ScreenId>(
+    DEV_BYPASS_AUTH ? 'dashboard' : 'welcome',
+  );
   const [dashboardTab, setDashboardTab] = useState<DashboardTab>('home');
   const [isDark, setIsDark] = useState<boolean>(systemScheme === 'dark');
-  const [user, setUser] = useState<UserProfile>(DEFAULT_USER);
+  const [user, setUser] = useState<UserProfile>(
+    DEV_BYPASS_AUTH ? DEV_DEMO_USER : DEFAULT_USER,
+  );
   const [deliveries, setDeliveries] = useState<DeliveryRecord[]>(INITIAL_DELIVERIES);
   const [redeemedHistory, setRedeemedHistory] = useState<RedeemedRewardRecord[]>([]);
 
@@ -103,6 +117,7 @@ export default function App() {
           onBack={() => setScreen('welcome')}
           onGoSignUp={() => setScreen('signup')}
           onLoginSuccess={handleLoginSuccess}
+          onDemoLogin={() => handleLoginSuccess(DEV_DEMO_USER)}
         />
       )}
       {screen === 'signup' && (

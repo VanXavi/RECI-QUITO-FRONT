@@ -15,6 +15,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as Location from 'expo-location';
 import Svg, { Path } from 'react-native-svg';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import {
@@ -33,7 +34,11 @@ import {
 } from '../src/types/reciquito';
 import type { AppThemeColors } from '../services/theme';
 import { calculateEnvironmentalImpact } from '../services/recompensas';
-import { useHeroThemeTransition } from '../components/home/hooks';
+import {
+  OFFICIAL_QUITO_STATIONS,
+  type RecyclingStation,
+} from '../services/recycling/stationsService';
+import { useHeroThemeTransition, useUserLocationHeader } from '../components/home/hooks';
 import { BrandBadge, QuitoMapView, TeleferiqoIllustration } from '../components/home/ui';
 import { MetroTicketModal, RewardQrModal } from '../components/recompensas/ui';
 import { BottomSheetModal, ToastBanner } from '../components/ui';
@@ -81,9 +86,19 @@ export function DashboardScreen({
 }: DashboardScreenProps) {
   const insets = useSafeAreaInsets();
   const [deliverySheetOpen, setDeliverySheetOpen] = useState(false);
+  const userLocationLabel = useUserLocationHeader();
   const [selectedStationId, setSelectedStationId] = useState<string>(
-    QUITO_COLLECTION_POINTS[0].id,
+    OFFICIAL_QUITO_STATIONS[0].id,
   );
+  const [deliveryStations, setDeliveryStations] = useState<
+    Array<RecyclingStation & { distanceKm?: number }>
+  >(OFFICIAL_QUITO_STATIONS);
+  const [gpsDetectedStation, setGpsDetectedStation] = useState<
+    (RecyclingStation & { distanceKm: number }) | null
+  >(null);
+  const [nearestDeliveryStation, setNearestDeliveryStation] = useState<
+    (RecyclingStation & { distanceKm: number }) | null
+  >(null);
   const [isScanningQr, setIsScanningQr] = useState(false);
   const [scanned, setScanned] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
@@ -115,8 +130,8 @@ export function DashboardScreen({
   }, []);
 
   const selectedStation =
-    QUITO_COLLECTION_POINTS.find((p) => p.id === selectedStationId) ??
-    QUITO_COLLECTION_POINTS[0];
+    deliveryStations.find((p) => p.id === selectedStationId) ??
+    deliveryStations[0];
 
   const showToast = (msg: string) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -136,6 +151,47 @@ export function DashboardScreen({
     if (!permission?.granted) {
       requestPermission();
     }
+
+    (async () => {
+      try {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') return;
+        const pos = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+        const toRad = (deg: number) => (deg * Math.PI) / 180;
+        const calcKm = (lat1: number, lon1: number, lat2: number, lon2: number) => {
+          const dLat = toRad(lat2 - lat1);
+          const dLon = toRad(lon2 - lon1);
+          const a =
+            Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(toRad(lat1)) *
+              Math.cos(toRad(lat2)) *
+              Math.sin(dLon / 2) *
+              Math.sin(dLon / 2);
+          return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        };
+
+        const sorted = OFFICIAL_QUITO_STATIONS.map((st) => ({
+          ...st,
+          distanceKm: calcKm(pos.coords.latitude, pos.coords.longitude, st.lat, st.lng),
+        })).sort((a, b) => a.distanceKm - b.distanceKm);
+
+        setDeliveryStations(sorted);
+        const closest = sorted[0];
+        setNearestDeliveryStation(closest);
+
+        if (closest.distanceKm <= 0.15) {
+          setGpsDetectedStation(closest);
+          if (!stationId) setSelectedStationId(closest.id);
+        } else {
+          setGpsDetectedStation(null);
+          if (!stationId) setSelectedStationId(closest.id);
+        }
+      } catch {
+        // Sin GPS: mantiene lista por defecto
+      }
+    })();
   };
 
   const handleBarcodeScanned = () => {
@@ -284,7 +340,7 @@ export function DashboardScreen({
                   ¡Hola, {user.name}!
                 </Text>
                 <Text style={[styles.sectorText, { color: colors.textMuted }]} numberOfLines={1}>
-                  Sector {user.sector} · Quito
+                  {userLocationLabel}
                 </Text>
               </View>
             </View>
@@ -356,7 +412,7 @@ export function DashboardScreen({
                     <Text style={styles.heroName}>
                       ¡Hola, {user?.name?.split(' ')[0] || 'Iván'}!
                     </Text>
-                    <Text style={styles.heroSector}>Sector {user.sector} · Quito</Text>
+                    <Text style={styles.heroSector}>{userLocationLabel}</Text>
                   </View>
                 </View>
               </View>
@@ -1555,13 +1611,53 @@ export function DashboardScreen({
             <Text style={[styles.label, { color: colors.textSecondary, marginBottom: 6 }]}>
               Punto de entrega
             </Text>
+
+            {gpsDetectedStation ? (
+              <View
+                style={{
+                  backgroundColor: '#16A34A18',
+                  borderColor: '#16A34A',
+                  borderWidth: 1,
+                  borderRadius: 10,
+                  paddingHorizontal: 10,
+                  paddingVertical: 7,
+                  marginBottom: 8,
+                }}
+              >
+                <Text style={{ color: '#16A34A', fontSize: 12, fontWeight: '800' }}>
+                  📍 Estás aquí • Detectado por GPS ({gpsDetectedStation.name})
+                </Text>
+              </View>
+            ) : nearestDeliveryStation ? (
+              <Text
+                style={{
+                  color: colors.textMuted,
+                  fontSize: 12,
+                  fontWeight: '600',
+                  marginBottom: 8,
+                }}
+              >
+                No estás en un Punto Verde (el más cercano es {nearestDeliveryStation.name} a{' '}
+                {nearestDeliveryStation.distanceKm < 1
+                  ? `${Math.round(nearestDeliveryStation.distanceKm * 1000)} m`
+                  : `${nearestDeliveryStation.distanceKm.toFixed(1)} km`}
+                ). Elige dónde vas a entregar:
+              </Text>
+            ) : null}
+
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={{ gap: 8, marginBottom: 14 }}
             >
-              {QUITO_COLLECTION_POINTS.map((p) => {
+              {deliveryStations.map((p) => {
                 const selected = p.id === selectedStationId;
+                const distLabel =
+                  p.distanceKm !== undefined
+                    ? p.distanceKm < 1
+                      ? ` · ${Math.round(p.distanceKm * 1000)} m`
+                      : ` · ${p.distanceKm.toFixed(1)} km`
+                    : '';
                 return (
                   <TouchableOpacity
                     key={p.id}
@@ -1583,7 +1679,7 @@ export function DashboardScreen({
                         color: selected ? colors.emeraldSoftText : colors.textSecondary,
                       }}
                     >
-                      {p.name}
+                      {p.name} ({p.zone}){distLabel}
                     </Text>
                   </TouchableOpacity>
                 );
