@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 220" width="360" height="220" role="img" aria-label="TelefériQo de Quito - Ascenso al Volcán Pichincha">
+  <rect width="360" height="220" fill="#FFFFFF" />
+
+  <!-- Subtle Pichincha Sky & Soft Cloud Accents on Pure White -->
+  <ellipse cx="95" cy="52" rx="34" ry="11" fill="#F1F5F9" />
+  <ellipse cx="275" cy="44" rx="28" ry="9" fill="#F1F5F9" />
+
+  <!-- Pichincha Mountain Silhouettes -->
+  <path d="M24 176 L112 72 L166 132 L238 42 L336 176 Z" fill="#E2E8F0" />
+  <path d="M52 176 L124 94 L172 146 L238 56 L316 176 Z" fill="#0F766E" opacity="0.16" />
+  <!-- Rucu Pichincha Ridge & Snow/Rock Highlights -->
+  <path d="M238 42 L264 78 L246 72 L236 86 L225 70 L211 76 Z" fill="#FFFFFF" opacity="0.88" />
+  <path d="M112 72 L130 94 L117 90 L109 100 L101 88 Z" fill="#FFFFFF" opacity="0.75" />
+
+  <!-- Green Andean Foothills -->
+  <path d="M18 176 Q105 138 184 156 T342 176 Z" fill="#16A34A" opacity="0.18" />
+
+  <!-- Support Tower at Cruz Loma -->
+  <path d="M266 172 L274 74 L282 172" fill="none" stroke="#334155" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+  <line x1="264" y1="74" x2="284" y2="74" stroke="#334155" stroke-width="3.5" stroke-linecap="round" />
+  <line x1="269" y1="126" x2="279" y2="126" stroke="#334155" stroke-width="2" />
+  <line x1="267" y1="150" x2="281" y2="150" stroke="#334155" stroke-width="2" />
+
+  <!-- Ascending Cable Lines -->
+  <line x1="36" y1="158" x2="322" y2="54" stroke="#0F172A" stroke-width="2.4" stroke-linecap="round" />
+  <line x1="36" y1="164" x2="322" y2="60" stroke="#94A3B8" stroke-width="1.3" stroke-linecap="round" />
+
+  <!-- Cable Car Hanger Arm & Pulley -->
+  <g transform="translate(174, 108)">
+    <circle cx="0" cy="0" r="4" fill="#0F172A" />
+    <circle cx="14" cy="-5" r="4" fill="#0F172A" />
+    <path d="M7 -2.5 L7 22" stroke="#1E293B" stroke-width="3" stroke-linecap="round" />
+    <path d="M0 0 L14 -5" stroke="#1E293B" stroke-width="2.5" />
+
+    <!-- Iconic Red & White TelefériQo Cabin -->
+    <g transform="translate(-26, 20)">
+      <rect x="0" y="0" width="66" height="44" rx="11" fill="#E11D48" stroke="#9F1239" stroke-width="1.5" />
+      <!-- White Upper Band -->
+      <path d="M1.5 11 Q1.5 1.5 11 1.5 L55 1.5 Q64.5 1.5 64.5 11 L64.5 25 L1.5 25 Z" fill="#FFFFFF" />
+      <!-- Panoramic Cabin Windows -->
+      <rect x="7" y="6" width="16" height="16" rx="3.5" fill="#0EA5E9" opacity="0.28" stroke="#0F172A" stroke-width="1.2" />
+      <rect x="26" y="6" width="14" height="16" rx="2.5" fill="#0EA5E9" opacity="0.28" stroke="#0F172A" stroke-width="1.2" />
+      <rect x="43" y="6" width="16" height="16" rx="3.5" fill="#0EA5E9" opacity="0.28" stroke="#0F172A" stroke-width="1.2" />
+      <!-- Window Shine -->
+      <line x1="10" y1="9" x2="15" y2="19" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" opacity="0.85" />
+      <line x1="46" y1="9" x2="51" y2="19" stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" opacity="0.85" />
+      <!-- Green Accent Stripe -->
+      <rect x="2" y="25" width="62" height="4" fill="#16A34A" />
+      <!-- Cabin Door Center Line -->
+      <line x1="33" y1="25" x2="33" y2="43" stroke="#9F1239" stroke-width="1.2" />
+    </g>
+  </g>
+
+  <!-- Clean Brand Title at Bottom -->
+  <text x="180" y="198" text-anchor="middle" font-family="Plus Jakarta Sans, Inter, sans-serif" font-size="18" font-weight="800" fill="#0F172A" letter-spacing="-0.3">
+    TelefériQo <tspan fill="#E11D48">Quito</tspan>
+  </text>
+  <text x="180" y="213" text-anchor="middle" font-family="Plus Jakarta Sans, Inter, sans-serif" font-size="9.5" font-weight="700" fill="#16A34A" letter-spacing="1.4">
+    VOLCÁN PICHINCHA · 3.945 M S.N.M.
+  </text>
+</svg>
