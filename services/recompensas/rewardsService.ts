@@ -6,6 +6,72 @@ import type {
   RewardItem,
   UserProfile,
 } from '../../src/types/reciquito';
+import { apiRequest } from '../api/httpClient';
+
+export interface SubmitDeliveryPayload {
+  stationId: string;
+  stationName: string;
+  qrCode: string;
+  isSimulated: boolean;
+  items: QrTicketBreakdownItem[];
+  totalKg: number;
+  totalPoints: number;
+}
+
+export async function submitDeliveryToApi(
+  payload: SubmitDeliveryPayload,
+): Promise<{ stationName: string; pointsEarned: number }> {
+  const raw = await apiRequest<Record<string, unknown>>('/recycling/deliveries', {
+    method: 'POST',
+    body: {
+      stationId: payload.stationId,
+      station_id: payload.stationId,
+      qrCode: payload.qrCode,
+      qr_code: payload.qrCode,
+      isSimulated: payload.isSimulated,
+      is_simulated: payload.isSimulated,
+      items: payload.items,
+      totalKg: payload.totalKg,
+      total_kg: payload.totalKg,
+      totalPoints: payload.totalPoints,
+    },
+  });
+  const data = ((raw?.data as Record<string, unknown>) ?? raw) as Record<string, unknown>;
+  return {
+    stationName: String(
+      data?.stationName ?? data?.station_name ?? payload.stationName,
+    ),
+    pointsEarned: Number(
+      data?.pointsEarned ?? data?.points_earned ?? data?.points ?? payload.totalPoints,
+    ),
+  };
+}
+
+export async function fetchRecentDeliveries(): Promise<DeliveryRecord[]> {
+  try {
+    const raw = await apiRequest<{ data?: unknown[] } | unknown[]>(
+      '/recycling/deliveries?page=1&per_page=20',
+      { method: 'GET' },
+    );
+    const list = Array.isArray(raw) ? raw : Array.isArray(raw?.data) ? raw.data : [];
+    return list.map((item, idx) => {
+      const d = item as Record<string, unknown>;
+      const pts = Number(d.points ?? d.pointsEarned ?? d.points_earned ?? 0);
+      return {
+        id: String(d.id ?? `del-${idx}`),
+        material: String(d.material ?? 'Material reciclado'),
+        amountLabel: String(d.amountLabel ?? d.amount_label ?? `${d.kg ?? 0} kg`),
+        stationName: String(d.stationName ?? d.station_name ?? 'Punto Verde'),
+        sector: (d.sector as QuitoSector) ?? 'La Carolina',
+        points: pts,
+        pointsEarned: pts,
+        dateLabel: String(d.dateLabel ?? d.date_label ?? d.timestampLabel ?? 'Reciente'),
+      };
+    });
+  } catch {
+    return [];
+  }
+}
 
 const BRAND_PREFIXES: Record<string, string> = {
   'rew-metro': 'MTQ',
@@ -25,6 +91,74 @@ export function generateInternalCode(rewardId: string): string {
     suffix += chars[Math.floor(Math.random() * chars.length)];
   }
   return `${prefix}${suffix}`;
+}
+
+export async function fetchRedemptions(): Promise<RedeemedRewardRecord[]> {
+  try {
+    const raw = await apiRequest<{ data?: unknown[] } | unknown[]>(
+      '/redemptions',
+      { method: 'GET' },
+    );
+    const list = Array.isArray(raw) ? raw : Array.isArray(raw?.data) ? raw.data : [];
+    return list.map((item, idx) => {
+      const r = item as Record<string, unknown>;
+      const rawStatus = String(r.status ?? 'active').toLowerCase();
+      const status: 'active' | 'used' = rawStatus === 'used' ? 'used' : 'active';
+      return {
+        id: String(r.id ?? `clm-${idx}`),
+        rewardId: String(r.rewardId ?? r.reward_id ?? 'rew-kfc'),
+        userId: String(r.userId ?? r.user_id ?? ''),
+        title: String(r.title ?? r.rewardTitle ?? 'Recompensa'),
+        partner: String(r.partner ?? 'Aliado'),
+        code: String(r.code ?? ''),
+        couponCode: (r.couponCode ?? r.coupon_code) as string | undefined,
+        cost: Number(r.cost ?? r.points ?? 0),
+        status,
+        timestamp: Number(r.timestamp ?? Date.now()),
+        stationName: (r.stationName ?? r.station_name) as string | undefined,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchDashboardSummary(): Promise<Partial<UserProfile> | null> {
+  try {
+    const raw = await apiRequest<Record<string, unknown>>('/dashboard/summary', {
+      method: 'GET',
+    });
+    const d = ((raw?.data as Record<string, unknown>) ?? raw) as Record<string, unknown>;
+    if (!d || typeof d !== 'object') return null;
+    return {
+      ecoPoints:
+        d.ecoPoints !== undefined || d.eco_points !== undefined || d.points !== undefined
+          ? Number(d.ecoPoints ?? d.eco_points ?? d.points ?? 0)
+          : undefined,
+      recycledKg:
+        d.recycledKg !== undefined || d.recycled_kg !== undefined
+          ? Number(d.recycledKg ?? d.recycled_kg ?? 0)
+          : undefined,
+      petKg:
+        d.petKg !== undefined || d.pet_kg !== undefined
+          ? Number(d.petKg ?? d.pet_kg ?? 0)
+          : undefined,
+      aluminumKg:
+        d.aluminumKg !== undefined || d.aluminum_kg !== undefined
+          ? Number(d.aluminumKg ?? d.aluminum_kg ?? 0)
+          : undefined,
+      cardboardKg:
+        d.cardboardKg !== undefined || d.cardboard_kg !== undefined
+          ? Number(d.cardboardKg ?? d.cardboard_kg ?? 0)
+          : undefined,
+      drainsProtected:
+        d.drainsProtected !== undefined || d.drains_protected !== undefined
+          ? Number(d.drainsProtected ?? d.drains_protected ?? 0)
+          : undefined,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export interface LogDeliveryInput {

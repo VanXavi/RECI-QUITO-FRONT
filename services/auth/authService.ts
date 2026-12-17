@@ -14,6 +14,9 @@ interface AuthTokensResponse {
 }
 
 interface BackendProfileResponse {
+  id?: string | number;
+  avatarUrl?: string;
+  avatar_url?: string;
   name?: string;
   fullName?: string;
   full_name?: string;
@@ -66,6 +69,8 @@ function mapBackendProfile(data: BackendProfileResponse, fallbackEmail: string):
 
   return {
     ...DEFAULT_USER,
+    id: data.id !== undefined ? String(data.id) : undefined,
+    avatarUrl: data.avatarUrl ?? data.avatar_url,
     name: firstName,
     fullName: rawFull,
     email: data.email ?? fallbackEmail,

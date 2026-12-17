@@ -5,6 +5,8 @@ export type DashboardTab = 'home' | 'map' | 'rewards' | 'profile';
 export type QuitoSector = 'San Roque' | 'Yavirac' | 'La Carolina' | 'Solanda';
 
 export interface UserProfile {
+  id?: string;
+  avatarUrl?: string;
   name: string;
   fullName: string;
   email: string;

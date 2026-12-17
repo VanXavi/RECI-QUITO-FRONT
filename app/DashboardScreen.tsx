@@ -16,6 +16,8 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { LinearGradient } from 'expo-linear-gradient';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Location from 'expo-location';
+import * as ImagePicker from 'expo-image-picker';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Svg, { Path } from 'react-native-svg';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import {
@@ -33,7 +35,10 @@ import {
   type UserProfile,
 } from '../src/types/reciquito';
 import type { AppThemeColors } from '../services/theme';
-import { calculateEnvironmentalImpact } from '../services/recompensas';
+import {
+  calculateEnvironmentalImpact,
+  submitDeliveryToApi,
+} from '../services/recompensas';
 import {
   OFFICIAL_QUITO_STATIONS,
   type RecyclingStation,
@@ -87,6 +92,48 @@ export function DashboardScreen({
   const insets = useSafeAreaInsets();
   const [deliverySheetOpen, setDeliverySheetOpen] = useState(false);
   const userLocationLabel = useUserLocationHeader();
+  const [localAvatarUri, setLocalAvatarUri] = useState<string | null>(null);
+  const profilePhotoKey = `profile_photo_${user.id || user.email}`;
+
+  useEffect(() => {
+    let mounted = true;
+    AsyncStorage.getItem(profilePhotoKey)
+      .then((uri) => {
+        if (mounted) setLocalAvatarUri(uri);
+      })
+      .catch(() => {
+        if (mounted) setLocalAvatarUri(null);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [profilePhotoKey]);
+
+  const effectiveAvatarUri = user.avatarUrl || localAvatarUri;
+
+  const handlePickProfilePhoto = async () => {
+    try {
+      const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (status !== 'granted') {
+        showToast('Se requiere permiso para acceder a la galería.');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+      if (!result.canceled && result.assets[0]?.uri) {
+        const uri = result.assets[0].uri;
+        setLocalAvatarUri(uri);
+        await AsyncStorage.setItem(profilePhotoKey, uri);
+        showToast('Foto de perfil actualizada.');
+      }
+    } catch {
+      showToast('No se pudo seleccionar la imagen.');
+    }
+  };
   const [selectedStationId, setSelectedStationId] = useState<string>(
     OFFICIAL_QUITO_STATIONS[0].id,
   );
@@ -101,6 +148,9 @@ export function DashboardScreen({
   >(null);
   const [isScanningQr, setIsScanningQr] = useState(false);
   const [scanned, setScanned] = useState(false);
+  const [scannedQrCode, setScannedQrCode] = useState<string | null>(null);
+  const [isSimulatedScan, setIsSimulatedScan] = useState(true);
+  const [isSubmittingDelivery, setIsSubmittingDelivery] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
   const [scannedTicket, setScannedTicket] = useState<ScannedQrTicket | null>(null);
   const [scanCount, setScanCount] = useState(0);
@@ -194,15 +244,21 @@ export function DashboardScreen({
     })();
   };
 
-  const handleBarcodeScanned = () => {
+  const handleBarcodeScanned = (result?: { data?: string }) => {
     if (scanned || isScanningQr) return;
     setScanned(true);
-    handleSimulateQrScan();
+    setScannedQrCode(result?.data || `QR-${Date.now()}`);
+    setIsSimulatedScan(false);
+    handleSimulateQrScan(false);
   };
 
-  const handleSimulateQrScan = () => {
+  const handleSimulateQrScan = (simulated = true) => {
     if (isScanningQr) return;
     if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
+    if (simulated) {
+      setScannedQrCode(`SIM-${Date.now()}`);
+      setIsSimulatedScan(true);
+    }
     setIsScanningQr(true);
     setScannedTicket(null);
     scanTimerRef.current = setTimeout(() => {
@@ -214,20 +270,42 @@ export function DashboardScreen({
     }, 520);
   };
 
-  const handleConfirmDelivery = () => {
-    if (!scannedTicket) return;
-    onLogDelivery({
-      material: scannedTicket.items.map((i) => i.material.split(' ')[0]).join(' · '),
-      amountLabel: `${scannedTicket.totalKg.toFixed(1)} kg · Ticket ${scannedTicket.ticketId}`,
-      stationName: selectedStation.name,
-      sector: selectedStation.sector,
-      points: scannedTicket.totalPoints,
-      kg: scannedTicket.totalKg,
-      items: scannedTicket.items,
-    });
-    setDeliverySheetOpen(false);
-    setScannedTicket(null);
-    showToast(`+${scannedTicket.totalPoints} PUNTOS acreditados en ${selectedStation.sector}`);
+  const handleConfirmDelivery = async () => {
+    if (!scannedTicket || isSubmittingDelivery) return;
+    setIsSubmittingDelivery(true);
+    try {
+      const res = await submitDeliveryToApi({
+        stationId: selectedStation.id,
+        stationName: selectedStation.name,
+        qrCode: scannedQrCode ?? `SIM-${Date.now()}`,
+        isSimulated: isSimulatedScan,
+        items: scannedTicket.items,
+        totalKg: scannedTicket.totalKg,
+        totalPoints: scannedTicket.totalPoints,
+      });
+
+      await onLogDelivery({
+        material: scannedTicket.items.map((i) => i.material.split(' ')[0]).join(' · '),
+        amountLabel: `${scannedTicket.totalKg.toFixed(1)} kg · Ticket ${scannedTicket.ticketId}`,
+        stationName: res.stationName || selectedStation.name,
+        sector: selectedStation.zone as QuitoSector,
+        points: res.pointsEarned,
+        kg: scannedTicket.totalKg,
+        items: scannedTicket.items,
+      });
+
+      setDeliverySheetOpen(false);
+      setScannedTicket(null);
+      showToast(
+        `+${res.pointsEarned} PUNTOS acreditados en ${res.stationName || selectedStation.name}`,
+      );
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'No se pudo registrar la entrega.',
+      );
+    } finally {
+      setIsSubmittingDelivery(false);
+    }
   };
 
   const handleMarkUsed = (claimId: string) => {
@@ -574,7 +652,44 @@ export function DashboardScreen({
                     { backgroundColor: colors.surface, borderColor: colors.border },
                   ]}
                 >
-                  {deliveries.slice(0, 4).map((item, idx) => {
+                  {deliveries.length === 0 ? (
+                    <View
+                      style={{
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        paddingVertical: 24,
+                        paddingHorizontal: 16,
+                        gap: 8,
+                      }}
+                    >
+                      <MaterialCommunityIcons
+                        name="recycle"
+                        size={32}
+                        color={colors.textMuted}
+                      />
+                      <Text
+                        style={{
+                          fontSize: 15,
+                          fontWeight: '700',
+                          color: colors.text,
+                          textAlign: 'center',
+                        }}
+                      >
+                        No hay entregas recientes
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 12.5,
+                          color: colors.textMuted,
+                          textAlign: 'center',
+                          lineHeight: 18,
+                        }}
+                      >
+                        Registra tu primera entrega en un Punto Verde para empezar a sumar puntos.
+                      </Text>
+                    </View>
+                  ) : (
+                    deliveries.slice(0, 4).map((item, idx) => {
                     const lower = item.material.toLowerCase();
                     const isAlu = lower.includes('lata') || lower.includes('aluminio');
                     const isCardboard = lower.includes('cartón') || lower.includes('carton');
@@ -627,7 +742,8 @@ export function DashboardScreen({
                         </View>
                       </View>
                     );
-                  })}
+                  })
+                  )}
                 </View>
               </View>
             </View>
@@ -1052,9 +1168,13 @@ export function DashboardScreen({
                     ]}
                   >
                     <Image
-                      source={require('../assets/images/ds_logo.png')}
+                      source={
+                        effectiveAvatarUri
+                          ? { uri: effectiveAvatarUri }
+                          : require('../assets/images/ds_logo.png')
+                      }
                       style={[styles.dsAvatarLg, { borderColor: colors.border }]}
-                      resizeMode="contain"
+                      resizeMode="cover"
                     />
                     <View style={styles.flexOne}>
                       <Text style={[styles.userName, { color: colors.text }]} numberOfLines={1}>
@@ -1481,6 +1601,39 @@ export function DashboardScreen({
                       ]}
                     >
                       <Text style={[styles.subViewTitle, { color: colors.text }]}>Editar Perfil</Text>
+                      <View style={{ alignItems: 'center', gap: 10, marginVertical: 4 }}>
+                        <TouchableOpacity activeOpacity={0.8} onPress={handlePickProfilePhoto}>
+                          <Image
+                            source={
+                              effectiveAvatarUri
+                                ? { uri: effectiveAvatarUri }
+                                : require('../assets/images/ds_logo.png')
+                            }
+                            style={[styles.dsAvatarLg, { borderColor: colors.border }]}
+                            resizeMode="cover"
+                          />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          activeOpacity={0.8}
+                          onPress={handlePickProfilePhoto}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 6,
+                            paddingHorizontal: 12,
+                            paddingVertical: 6,
+                            borderRadius: 999,
+                            backgroundColor: colors.surfaceMuted,
+                            borderWidth: 1,
+                            borderColor: colors.border,
+                          }}
+                        >
+                          <Feather name="camera" size={14} color={colors.emerald} />
+                          <Text style={{ color: colors.emerald, fontSize: 12, fontWeight: '700' }}>
+                            Cambiar foto
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
                       <View style={{ gap: 6 }}>
                         <Text style={[styles.label, { color: colors.textSecondary }]}>
                           Nombre completo
@@ -1735,7 +1888,7 @@ export function DashboardScreen({
                 <TouchableOpacity
                   activeOpacity={0.85}
                   disabled={isScanningQr}
-                  onPress={handleSimulateQrScan}
+                  onPress={() => handleSimulateQrScan(true)}
                   style={[styles.scanBtn, { backgroundColor: colors.emerald }]}
                 >
                   <Feather name="camera" size={17} color="#FFFFFF" />
@@ -1758,7 +1911,7 @@ export function DashboardScreen({
                     <Text style={[styles.ticketTitle, { color: colors.emerald }]}>
                       Ticket {scannedTicket.ticketId} detectado
                     </Text>
-                    <TouchableOpacity onPress={handleSimulateQrScan}>
+                    <TouchableOpacity onPress={() => handleSimulateQrScan(true)}>
                       <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textMuted }}>
                         Reescanear
                       </Text>

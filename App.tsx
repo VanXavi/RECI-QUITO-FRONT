@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useColorScheme } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -11,13 +11,15 @@ import {
   applyDeliveryToProfile,
   buildDeliveryRecord,
   createRedeemedClaim,
+  fetchDashboardSummary,
+  fetchRecentDeliveries,
+  fetchRedemptions,
   type LogDeliveryInput,
 } from './services/recompensas';
 import { DEV_BYPASS_AUTH } from './services/api/env';
 import { getThemeColors } from './services/theme';
 import {
   DEFAULT_USER,
-  INITIAL_DELIVERIES,
   type DashboardTab,
   type DeliveryRecord,
   type RedeemedRewardRecord,
@@ -45,8 +47,38 @@ export default function App() {
   const [user, setUser] = useState<UserProfile>(
     DEV_BYPASS_AUTH ? DEV_DEMO_USER : DEFAULT_USER,
   );
-  const [deliveries, setDeliveries] = useState<DeliveryRecord[]>(INITIAL_DELIVERIES);
+  const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([]);
   const [redeemedHistory, setRedeemedHistory] = useState<RedeemedRewardRecord[]>([]);
+
+  useEffect(() => {
+    if (screen !== 'dashboard') return;
+    let mounted = true;
+    Promise.all([
+      fetchDashboardSummary(),
+      fetchRecentDeliveries(),
+      fetchRedemptions(),
+    ]).then(([summary, items, redemptions]) => {
+      if (!mounted) return;
+      if (summary) {
+        setUser((prev) => ({
+          ...prev,
+          ...(summary.ecoPoints !== undefined ? { ecoPoints: summary.ecoPoints } : {}),
+          ...(summary.recycledKg !== undefined ? { recycledKg: summary.recycledKg } : {}),
+          ...(summary.petKg !== undefined ? { petKg: summary.petKg } : {}),
+          ...(summary.aluminumKg !== undefined ? { aluminumKg: summary.aluminumKg } : {}),
+          ...(summary.cardboardKg !== undefined ? { cardboardKg: summary.cardboardKg } : {}),
+          ...(summary.drainsProtected !== undefined
+            ? { drainsProtected: summary.drainsProtected }
+            : {}),
+        }));
+      }
+      setDeliveries(items);
+      setRedeemedHistory(redemptions);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [screen]);
 
   const colors = getThemeColors(isDark);
 
@@ -63,14 +95,31 @@ export default function App() {
   const handleLogout = async () => {
     await logoutWithApi();
     setUser(DEFAULT_USER);
+    setDeliveries([]);
+    setRedeemedHistory([]);
     setDashboardTab('home');
     setScreen('welcome');
   };
 
-  const handleLogDelivery = (delivery: LogDeliveryInput) => {
-    const newRecord = buildDeliveryRecord(delivery);
-    setDeliveries((prev) => [newRecord, ...prev]);
-    setUser((prev) => applyDeliveryToProfile(prev, delivery));
+  const handleLogDelivery = async (_delivery: LogDeliveryInput) => {
+    const [summary, items] = await Promise.all([
+      fetchDashboardSummary(),
+      fetchRecentDeliveries(),
+    ]);
+    if (summary) {
+      setUser((prev) => ({
+        ...prev,
+        ...(summary.ecoPoints !== undefined ? { ecoPoints: summary.ecoPoints } : {}),
+        ...(summary.recycledKg !== undefined ? { recycledKg: summary.recycledKg } : {}),
+        ...(summary.petKg !== undefined ? { petKg: summary.petKg } : {}),
+        ...(summary.aluminumKg !== undefined ? { aluminumKg: summary.aluminumKg } : {}),
+        ...(summary.cardboardKg !== undefined ? { cardboardKg: summary.cardboardKg } : {}),
+        ...(summary.drainsProtected !== undefined
+          ? { drainsProtected: summary.drainsProtected }
+          : {}),
+      }));
+    }
+    setDeliveries(items);
   };
 
   const handleRedeemReward = (

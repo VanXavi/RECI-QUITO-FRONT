@@ -1,5 +1,9 @@
 export {
   generateInternalCode,
+  submitDeliveryToApi,
+  fetchRecentDeliveries,
+  fetchRedemptions,
+  fetchDashboardSummary,
   buildDeliveryRecord,
   applyDeliveryToProfile,
   createRedeemedClaim,
